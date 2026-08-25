@@ -1,0 +1,16 @@
+export const SAMPLE_RATE=48000;
+export const PRESETS={
+  'dnb-punch':{curve:[.93,.68,.45,.32,.24,.18,.13,.1,.08,.06,.04,.03],root:47,duration:.48,strike:.82,shell:.46,rupture:.18,drive:.62,width:.12},
+  'ukg-knock':{curve:[.72,.54,.42,.34,.29,.25,.22,.19,.16,.14,.12,.1],root:42,duration:.72,strike:.58,shell:.78,rupture:.08,drive:.38,width:.28},
+  'halftime-fall':{curve:[1,.88,.73,.58,.45,.34,.25,.18,.12,.08,.05,.02],root:34,duration:1.65,strike:.34,shell:.52,rupture:.7,drive:.76,width:.62}
+};
+export const DEFAULT_STATE={...PRESETS['dnb-punch']};
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const hz=n=>440*2**((n-69)/12);
+export function canonical(input){return{curve:input.curve.map(v=>+clamp(v,0,1).toFixed(4)),root:+clamp(+input.root,24,60),duration:+clamp(+input.duration,.25,2).toFixed(3),strike:+clamp(+input.strike,0,1).toFixed(3),shell:+clamp(+input.shell,0,1).toFixed(3),rupture:+clamp(+input.rupture,0,1).toFixed(3),drive:+clamp(+input.drive,0,1).toFixed(3),width:+clamp(+input.width,0,1).toFixed(3)};}
+export function recipeJSON(s){return JSON.stringify(canonical(s),null,2)+'\n';}
+export function parseRecipe(text){const s=JSON.parse(text);if(!Array.isArray(s.curve)||s.curve.length!==12||s.curve.some(v=>!Number.isFinite(v)))throw Error('recipe needs twelve finite fault points');return canonical(s);}
+function noiseAt(i){let x=(i+1)*0x9e3779b1;x^=x>>>16;x=Math.imul(x,0x21f0aaad);x^=x>>>15;x=Math.imul(x,0x735a2d97);x^=x>>>15;return (x>>>0)/4294967295*2-1;}
+export function renderPCM(input,{raw=false}={}){const s=canonical(input),n=Math.round(s.duration*SAMPLE_RATE),left=new Float32Array(n),right=new Float32Array(n);let phase=0,shellPhase=0,lp=0;for(let i=0;i<n;i++){const t=i/SAMPLE_RATE,p=i/(n-1),z=p*11,j=Math.min(10,Math.floor(z)),f=z-j,sm=f*f*(3-2*f),bend=s.curve[j]*(1-sm)+s.curve[j+1]*sm;const base=hz(s.root),freq=base*(1+bend*(3.6+s.strike*3.2));phase=(phase+freq/SAMPLE_RATE)%1;shellPhase=(shellPhase+freq*(2.4+s.shell*2.8)/SAMPLE_RATE)%1;const env=Math.exp(-p*(4.2+s.strike*5.8))*(1-Math.exp(-t*(280+s.strike*900)));const body=Math.sin(phase*Math.PI*2);const knock=Math.sin(shellPhase*Math.PI*2)*Math.exp(-t*(16-s.shell*8))*s.shell*.42;const crack=noiseAt(i)*Math.exp(-t*(45-s.rupture*28))*s.rupture*.52;lp+=(crack-lp)*(.08+s.rupture*.1);let v=(body+knock+lp)*env;if(!raw)v=Math.tanh(v*(1.1+s.drive*8))/(1+s.drive*.55);const edge=Math.sin(p*Math.PI);const side=noiseAt(i+777)*s.width*.045*edge*Math.exp(-p*3);left[i]=clamp(v-side,-1,1);right[i]=clamp(v+side,-1,1);}return{left,right,sampleRate:SAMPLE_RATE,duration:s.duration,state:s};}
+export function encodeWav(r){const{left,right,sampleRate}=r,frames=left.length,out=new ArrayBuffer(44+frames*4),v=new DataView(out);const str=(o,s)=>{for(let i=0;i<s.length;i++)v.setUint8(o+i,s.charCodeAt(i));};str(0,'RIFF');v.setUint32(4,36+frames*4,true);str(8,'WAVE');str(12,'fmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,2,true);v.setUint32(24,sampleRate,true);v.setUint32(28,sampleRate*4,true);v.setUint16(32,4,true);v.setUint16(34,16,true);str(36,'data');v.setUint32(40,frames*4,true);let p=44;for(let i=0;i<frames;i++){v.setInt16(p,Math.round(clamp(left[i],-1,1)*32767),true);v.setInt16(p+2,Math.round(clamp(right[i],-1,1)*32767),true);p+=4;}return new Uint8Array(out);}
+export const renderWav=(s,o)=>encodeWav(renderPCM(s,o));

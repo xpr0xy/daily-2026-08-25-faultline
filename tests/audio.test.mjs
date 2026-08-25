@@ -1,0 +1,6 @@
+import test from 'node:test';import assert from 'node:assert/strict';import{createHash}from'node:crypto';import{DEFAULT_STATE,PRESETS,renderWav,recipeJSON,parseRecipe}from'../src/audio.js';const hash=b=>createHash('sha256').update(b).digest('hex'),base=structuredClone(DEFAULT_STATE);
+test('identical state creates identical bytes',()=>assert.equal(hash(renderWav(base)),hash(renderWav(structuredClone(base)))));
+test('every material decision changes samples',()=>{const h=hash(renderWav(base)),mut=[s=>s.curve[0]=.1,s=>s.root=39,s=>s.duration=1.1,s=>s.strike=.1,s=>s.shell=.9,s=>s.rupture=.8,s=>s.drive=.1,s=>s.width=.8];for(const f of mut){const s=structuredClone(base);f(s);assert.notEqual(hash(renderWav(s)),h);}});
+test('named jobs are distinct',()=>assert.equal(new Set(Object.values(PRESETS).map(s=>hash(renderWav(s)))).size,3));
+test('recipe roundtrip exact',()=>assert.equal(recipeJSON(parseRecipe(recipeJSON(base))),recipeJSON(base)));
+test('valid stereo 48k pcm wav',()=>{const b=renderWav(base),v=new DataView(b.buffer,b.byteOffset,b.byteLength);assert.equal(new TextDecoder().decode(b.slice(0,4)),'RIFF');assert.equal(v.getUint16(22,true),2);assert.equal(v.getUint32(24,true),48000);assert.equal(v.getUint16(34,true),16);assert.ok(b.length>48000);});

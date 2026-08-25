@@ -1,0 +1,4 @@
+node_modules/
+out/
+screenshots/
+.DS_Store
